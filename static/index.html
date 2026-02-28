@@ -1,34 +1,66 @@
 <!DOCTYPE html>
 <html lang="id">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Luna AI - Smart Voice</title>
     <style>
-        body { margin: 0; overflow: hidden; background-color: #1a1a1a; font-family: sans-serif; }
-        
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #1a1a1a;
+            font-family: sans-serif;
+        }
+
         #start-overlay {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(0,0,0,0.95); display: flex; flex-direction: column;
-            justify-content: center; align-items: center; z-index: 999; color: white;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 999;
+            color: white;
             transition: opacity 0.5s;
         }
+
         #start-btn {
-            padding: 20px 60px; font-size: 24px; cursor: pointer;
-            background: linear-gradient(45deg, #00d2ff, #3a7bd5); 
-            color: white; border: none; border-radius: 50px; margin-top: 30px; 
-            font-weight: bold; box-shadow: 0 0 25px rgba(0, 210, 255, 0.6);
+            padding: 20px 60px;
+            font-size: 24px;
+            cursor: pointer;
+            background: linear-gradient(45deg, #00d2ff, #3a7bd5);
+            color: white;
+            border: none;
+            border-radius: 50px;
+            margin-top: 30px;
+            font-weight: bold;
+            box-shadow: 0 0 25px rgba(0, 210, 255, 0.6);
             transition: transform 0.2s;
         }
-        #start-btn:hover { transform: scale(1.1); }
-        
-        #status { 
-            position: absolute; top: 20px; left: 20px; color: cyan; 
-            font-weight: bold; font-size: 16px; text-shadow: 1px 1px 2px black;
-            background: rgba(0,0,0,0.5); padding: 5px 15px; border-radius: 20px;
+
+        #start-btn:hover {
+            transform: scale(1.1);
+        }
+
+        #status {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: cyan;
+            font-weight: bold;
+            font-size: 16px;
+            text-shadow: 1px 1px 2px black;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 5px 15px;
+            border-radius: 20px;
         }
     </style>
-    
+
     <script type="importmap">
         { "imports": {
             "three": "https://cdn.jsdelivr.net/npm/three@0.157.0/build/three.module.js",
@@ -37,6 +69,7 @@
         } }
     </script>
 </head>
+
 <body>
 
     <div id="start-overlay">
@@ -47,14 +80,16 @@
 
     <div id="status">OFFLINE</div>
     <div id="container"></div>
+    <!-- Hidden audio element explicitly defined in DOM to prevent browser autoplay blocks -->
+    <audio id="luna-audio" crossorigin="anonymous" style="display: none;"></audio>
 
     <script type="module">
         import * as THREE from 'three';
         import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
         import { VRM, VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 
-        const modelUrl = '/models/Luna/luna.vrm'; 
-        
+        const modelUrl = '/models/Luna/luna.vrm';
+
         // --- SETUP 3D ---
         const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
@@ -65,7 +100,7 @@
         const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.1, 20.0);
         camera.position.set(0.0, 1.0, 2.0);
 
-        const light = new THREE.DirectionalLight(0xffffff, 1.5); 
+        const light = new THREE.DirectionalLight(0xffffff, 1.5);
         light.position.set(1.0, 1.0, 1.0).normalize();
         scene.add(light);
         scene.add(new THREE.AmbientLight(0xffffff, 0.8));
@@ -73,53 +108,47 @@
         let currentVrm = null;
         const clock = new THREE.Clock();
         const loader = new GLTFLoader();
-        
+
         // --- LOGIC VARIABLES ---
-        let isSleeping = false;      
+        let isSleeping = false;
+        let isDrowsy = false;
         let lastInteraction = Date.now();
-        let isWaving = false;       
-        let smoothMouth = 0;        
+        let smoothMouth = 0;
+        const DROWSY_TIMEOUT = 30000;  // 30 detik idle → mengantuk
+        const SLEEP_TIMEOUT = 60000;   // 60 detik idle → tidur
 
-        // Helper untuk memicu bangun
-        function wakeUp(withWave = false) {
+        // Helper untuk bangunkan Luna
+        function wakeUp() {
             isSleeping = false;
+            isDrowsy = false;
             lastInteraction = Date.now();
-            if(withWave) triggerWave();
-        }
-
-        function triggerWave() {
-            if (!currentVrm) return;
-            isWaving = true;
-            console.log("👋 LOG: Memicu animasi melambai...");
-            // Melambai selama 3 detik
-            setTimeout(() => { 
-                isWaving = false; 
-            }, 3000);
         }
 
         loader.register((parser) => new VRMLoaderPlugin(parser));
         loader.load(modelUrl, (gltf) => {
             const vrm = gltf.userData.vrm;
-            VRMUtils.rotateVRM0(vrm); 
+            VRMUtils.rotateVRM0(vrm);
             currentVrm = vrm;
             scene.add(vrm.scene);
-            vrm.scene.rotation.y = Math.PI; 
-            
+            vrm.scene.rotation.y = Math.PI;
+
             console.log("LOG: Model dimuat!");
-            // Cek apakah tulang ditemukan
-            const checkArm = vrm.humanoid.getNormalizedBoneNode('rightUpperArm');
-            if(checkArm) console.log("✅ LOG: Tulang Tangan Kanan Ditemukan!");
-            else console.error("❌ LOG: Tulang Tangan Kanan TIDAK DITEMUKAN. Cek file VRM kamu.");
         });
 
         // --- SISTEM ANIMASI ---
         function updateAnimation(delta) {
             if (!currentVrm) return;
             const t = clock.elapsedTime;
+            const idleTime = Date.now() - lastInteraction;
 
-            // 1. CEK STATUS TIDUR (Auto Sleep 10 detik idle)
-            if (!isSpeaking && !isWaving && (Date.now() - lastInteraction > 10000)) { 
-                isSleeping = true;
+            // 1. CEK STATUS: Aktif → Mengantuk → Tidur
+            if (!isSpeaking) {
+                if (idleTime > SLEEP_TIMEOUT) {
+                    isSleeping = true;
+                    isDrowsy = false;
+                } else if (idleTime > DROWSY_TIMEOUT) {
+                    isDrowsy = true;
+                }
             }
 
             // Ambil Bone (Tulang)
@@ -131,61 +160,110 @@
             const lArm = currentVrm.humanoid.getNormalizedBoneNode('leftUpperArm');
             const lForeArm = currentVrm.humanoid.getNormalizedBoneNode('leftLowerArm');
 
-            // --- ANIMASI SAAT TIDUR ---
+            // === ANIMASI SAAT TIDUR (POSE MAID — tangan berpegangan di depan perut) ===
             if (isSleeping) {
-                // Mata tertutup
-                currentVrm.expressionManager.setValue('blink', THREE.MathUtils.lerp(currentVrm.expressionManager.getValue('blink'), 1, delta * 5));
-                
-                // Menunduk & Tangan Jatuh
-                if(neck) neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, 0.2, delta * 2);
-                if(spine) spine.rotation.x = Math.sin(t * 0.8) * 0.02;
-                
-                if(rArm) rArm.rotation.z = THREE.MathUtils.lerp(rArm.rotation.z, -1.4, delta * 2);
-                if(lArm) lArm.rotation.z = THREE.MathUtils.lerp(lArm.rotation.z, 1.4, delta * 2);
+                // Mata tertutup penuh
+                currentVrm.expressionManager.setValue('blink', THREE.MathUtils.lerp(currentVrm.expressionManager.getValue('blink'), 1, delta * 3));
 
-            } 
-            // --- ANIMASI SAAT BANGUN (AKTIF) ---
+                // Kepala menunduk ke depan
+                if (neck) neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, -0.25, delta * 1.5);
+                if (head) head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, -0.15, delta * 1.5);
+
+                // Badan condong ke DEPAN + napas pelan
+                if (spine) {
+                    spine.rotation.x = THREE.MathUtils.lerp(spine.rotation.x, -0.12 + Math.sin(t * 0.6) * 0.01, delta * 1.5);
+                    spine.rotation.y = THREE.MathUtils.lerp(spine.rotation.y, 0, delta * 2);
+                }
+
+                // Tangan atas turun rapat ke badan & ke depan (Z lebih besar = lebih turun)
+                if (rArm) {
+                    rArm.rotation.z = THREE.MathUtils.lerp(rArm.rotation.z, -1.6, delta * 1.5);
+                    rArm.rotation.x = THREE.MathUtils.lerp(rArm.rotation.x, 0.4, delta * 1.5);
+                }
+                if (lArm) {
+                    lArm.rotation.z = THREE.MathUtils.lerp(lArm.rotation.z, 1.6, delta * 1.5);
+                    lArm.rotation.x = THREE.MathUtils.lerp(lArm.rotation.x, 0.4, delta * 1.5);
+                }
+                // Lengan bawah dilipat ke dalam — tangan bertemu di depan perut
+                if (rForeArm) {
+                    rForeArm.rotation.z = THREE.MathUtils.lerp(rForeArm.rotation.z, 0.3, delta * 1.5);
+                    rForeArm.rotation.y = THREE.MathUtils.lerp(rForeArm.rotation.y, -0.5, delta * 1.5);
+                }
+                if (lForeArm) {
+                    lForeArm.rotation.z = THREE.MathUtils.lerp(lForeArm.rotation.z, -0.3, delta * 1.5);
+                    lForeArm.rotation.y = THREE.MathUtils.lerp(lForeArm.rotation.y, 0.5, delta * 1.5);
+                }
+            }
+            // === ANIMASI SAAT MENGANTUK (TRANSISI menuju pose maid) ===
+            else if (isDrowsy) {
+                // Mata setengah menutup — kedip lambat & berat
+                const drowsyBlink = 0.4 + Math.sin(t * 1.5) * 0.3;
+                currentVrm.expressionManager.setValue('blink', THREE.MathUtils.lerp(
+                    currentVrm.expressionManager.getValue('blink'), drowsyBlink, delta * 3
+                ));
+
+                // Kepala mulai menunduk perlahan
+                const headNod = -0.12 + Math.sin(t * 0.7) * 0.05;
+                if (neck) neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, headNod, delta * 1.5);
+
+                // Badan mulai condong ke depan
+                if (spine) {
+                    spine.rotation.x = THREE.MathUtils.lerp(spine.rotation.x, -0.06 + Math.sin(t * 0.8) * 0.02, delta * 1.5);
+                    spine.rotation.y = Math.sin(t * 0.3) * 0.015;
+                }
+
+                // Tangan mulai turun rapat ke badan
+                if (rArm) {
+                    rArm.rotation.z = THREE.MathUtils.lerp(rArm.rotation.z, -1.4, delta * 2);
+                    rArm.rotation.x = THREE.MathUtils.lerp(rArm.rotation.x, 0.2, delta * 2);
+                }
+                if (lArm) {
+                    lArm.rotation.z = THREE.MathUtils.lerp(lArm.rotation.z, 1.4, delta * 2);
+                    lArm.rotation.x = THREE.MathUtils.lerp(lArm.rotation.x, 0.2, delta * 2);
+                }
+                if (rForeArm) {
+                    rForeArm.rotation.z = THREE.MathUtils.lerp(rForeArm.rotation.z, 0.15, delta * 2);
+                    rForeArm.rotation.y = THREE.MathUtils.lerp(rForeArm.rotation.y, -0.25, delta * 2);
+                }
+                if (lForeArm) {
+                    lForeArm.rotation.z = THREE.MathUtils.lerp(lForeArm.rotation.z, -0.15, delta * 2);
+                    lForeArm.rotation.y = THREE.MathUtils.lerp(lForeArm.rotation.y, 0.25, delta * 2);
+                }
+            }
+            // === ANIMASI SAAT BANGUN (AKTIF) ===
             else {
                 // Mata terbuka (kecuali kedip)
                 handleBlink(delta);
 
                 // Kepala tegak
-                if(neck) neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, 0, delta * 3);
-                
+                if (neck) neck.rotation.x = THREE.MathUtils.lerp(neck.rotation.x, 0, delta * 3);
+                if (head) head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, 0, delta * 3);
+
                 // Napas & Goyang Idle
-                if(spine) {
-                    spine.rotation.x = Math.sin(t * 1.5) * 0.05; 
-                    spine.rotation.y = Math.sin(t * 0.5) * 0.03; 
+                if (spine) {
+                    spine.rotation.x = Math.sin(t * 1.5) * 0.05;
+                    spine.rotation.y = Math.sin(t * 0.5) * 0.03;
                 }
 
-                // Tangan Kiri Rileks
-                if(lArm) lArm.rotation.z = THREE.MathUtils.lerp(lArm.rotation.z, 1.2, delta * 3);
-                if(lForeArm) lForeArm.rotation.z = THREE.MathUtils.lerp(lForeArm.rotation.z, 0.1, delta * 3);
-
-                // --- LOGIKA MELAMBAI (WAVING) ---
-                if (isWaving) {
-                    // 1. ANGKAT TANGAN
-                    if(rArm) {
-                        rArm.rotation.z = THREE.MathUtils.lerp(rArm.rotation.z, 0.5, delta * 8); 
-                        rArm.rotation.x = THREE.MathUtils.lerp(rArm.rotation.x, 0, delta * 8); 
-                    }
-                    
-                    // 2. LAMBAI TANGAN BAWAH
-                    if(rForeArm) {
-                        const waveSpeed = Math.sin(t * 15); 
-                        rForeArm.rotation.z = THREE.MathUtils.lerp(rForeArm.rotation.z, -2.0 + waveSpeed * 0.5, delta * 15);
-                        rForeArm.rotation.y = 0.5; 
-                    }
-                } else {
-                    // KEMBALI RILEKS
-                    if(rArm) rArm.rotation.z = THREE.MathUtils.lerp(rArm.rotation.z, -1.2, delta * 3);
-                    if(rForeArm) {
-                        rForeArm.rotation.z = THREE.MathUtils.lerp(rForeArm.rotation.z, -0.1, delta * 3);
-                        rForeArm.rotation.y = THREE.MathUtils.lerp(rForeArm.rotation.y, 0, delta * 3);
-                    }
+                // Tangan Rileks
+                if (rArm) {
+                    rArm.rotation.z = THREE.MathUtils.lerp(rArm.rotation.z, -1.2, delta * 3);
+                    rArm.rotation.x = THREE.MathUtils.lerp(rArm.rotation.x, 0, delta * 3);
+                }
+                if (lArm) {
+                    lArm.rotation.z = THREE.MathUtils.lerp(lArm.rotation.z, 1.2, delta * 3);
+                    lArm.rotation.x = THREE.MathUtils.lerp(lArm.rotation.x, 0, delta * 3);
+                }
+                if (rForeArm) {
+                    rForeArm.rotation.z = THREE.MathUtils.lerp(rForeArm.rotation.z, 0, delta * 3);
+                    rForeArm.rotation.y = THREE.MathUtils.lerp(rForeArm.rotation.y, 0, delta * 3);
+                }
+                if (lForeArm) {
+                    lForeArm.rotation.z = THREE.MathUtils.lerp(lForeArm.rotation.z, 0, delta * 3);
+                    lForeArm.rotation.y = THREE.MathUtils.lerp(lForeArm.rotation.y, 0, delta * 3);
                 }
             }
-            
+
             currentVrm.update(delta);
         }
 
@@ -196,7 +274,7 @@
                 return;
             }
             blinkTimer += delta;
-            if (blinkTimer > 3) { 
+            if (blinkTimer > 3) {
                 currentVrm.expressionManager.setValue('blink', 1);
                 if (blinkTimer > 3.1) {
                     currentVrm.expressionManager.setValue('blink', 0);
@@ -209,11 +287,11 @@
 
         // --- LIP SYNC HALUS ---
         let audioContext, analyser, dataArray;
-        let isSpeaking = false; 
+        let isSpeaking = false;
 
         function updateLipSync() {
-            if(!currentVrm || !isSpeaking || !analyser) {
-                if(currentVrm) {
+            if (!currentVrm || !isSpeaking || !analyser) {
+                if (currentVrm) {
                     smoothMouth = THREE.MathUtils.lerp(smoothMouth, 0, 0.2);
                     currentVrm.expressionManager.setValue('aa', smoothMouth);
                     currentVrm.expressionManager.setValue('ih', smoothMouth * 0.4);
@@ -222,10 +300,10 @@
             }
             analyser.getByteFrequencyData(dataArray);
             let sum = 0;
-            for(let i=0; i<dataArray.length/2; i++) sum += dataArray[i]; 
-            let volume = sum / (dataArray.length/2);
-            let targetOpen = Math.min(1, volume / 40); 
-            smoothMouth = THREE.MathUtils.lerp(smoothMouth, targetOpen, 0.4); 
+            for (let i = 0; i < dataArray.length / 2; i++) sum += dataArray[i];
+            let volume = sum / (dataArray.length / 2);
+            let targetOpen = Math.min(1, volume / 40);
+            smoothMouth = THREE.MathUtils.lerp(smoothMouth, targetOpen, 0.4);
 
             currentVrm.expressionManager.setValue('aa', smoothMouth);
             currentVrm.expressionManager.setValue('ih', smoothMouth * 0.5);
@@ -242,14 +320,15 @@
 
         // --- SISTEM MIC & AUDIO ---
         let recognition;
-        
+        let isProcessingRequest = false;
+
         function setupAudio() {
-            if(audioContext) return;
+            if (audioContext) return;
             audioContext = new (window.AudioContext || window.webkitAudioContext)();
             analyser = audioContext.createAnalyser();
             analyser.fftSize = 256;
             dataArray = new Uint8Array(analyser.frequencyBinCount);
-            
+
             if ('webkitSpeechRecognition' in window) {
                 recognition = new webkitSpeechRecognition();
                 recognition.continuous = false;
@@ -257,36 +336,82 @@
                 recognition.interimResults = false;
 
                 recognition.onstart = () => {
-                    wakeUp(false); 
-                    document.getElementById('status').innerText = "MENDENGARKAN...";
-                    document.getElementById('status').style.color = "#00ff00";
+                    // Blok UI pendengaran jika sedang memproses atau bicara
+                    if (isProcessingRequest || isSpeaking) return;
+
+                    // Jangan bangunkan Luna hanya karena mic mulai dengar
+                    if (!isSleeping && !isDrowsy) {
+                        document.getElementById('status').innerText = "MENDENGARKAN...";
+                        document.getElementById('status').style.color = "#00ff00";
+                    } else if (isSleeping) {
+                        document.getElementById('status').innerText = "TIDUR 💤";
+                        document.getElementById('status').style.color = "#666";
+                    } else if (isDrowsy) {
+                        document.getElementById('status').innerText = "MENGANTUK 😴";
+                        document.getElementById('status').style.color = "#999";
+                    }
                 };
 
                 recognition.onend = () => {
-                    if(!isSpeaking) {
-                        document.getElementById('status').innerText = "STANDBY";
-                        document.getElementById('status').style.color = "cyan";
-                        setTimeout(() => { try { recognition.start(); } catch(e){} }, 200);
-                    } else {
+                    // Hanya otomatis restart mic JIKA Luna sedang tidak memikirkan jawaban & tidak bicara
+                    if (!isSpeaking && !isProcessingRequest) {
+                        if (isSleeping) {
+                            document.getElementById('status').innerText = "TIDUR 💤";
+                            document.getElementById('status').style.color = "#666";
+                        } else if (isDrowsy) {
+                            document.getElementById('status').innerText = "MENGANTUK 😴";
+                            document.getElementById('status').style.color = "#999";
+                        } else {
+                            document.getElementById('status').innerText = "STANDBY";
+                            document.getElementById('status').style.color = "cyan";
+                        }
+                        setTimeout(() => { try { recognition.start(); } catch (e) { } }, 200);
+                    } else if (isProcessingRequest) {
+                        document.getElementById('status').innerText = "MEMPROSES AI...";
+                        document.getElementById('status').style.color = "orange";
+                    } else if (isSpeaking) {
                         document.getElementById('status').innerText = "LUNA BICARA...";
                         document.getElementById('status').style.color = "red";
                     }
                 };
 
                 recognition.onresult = (event) => {
-                    wakeUp(false);
                     const text = event.results[0][0].transcript;
-                    document.getElementById('status').innerText = "Memproses: " + text;
-                    recognition.stop(); 
-                    sendToServer(text);
+
+                    // Jika Luna tidur/mengantuk, HANYA bangun jika ada kata "luna"
+                    if (isSleeping || isDrowsy) {
+                        if (text.toLowerCase().includes('luna')) {
+                            console.log("🔔 Wake word 'Luna' terdeteksi! Membangunkan...");
+                            wakeUp();
+                            document.getElementById('status').innerText = "Memproses: " + text;
+                            recognition.stop();
+                            sendToServer(text);
+                        } else {
+                            // Abaikan semua input selain "luna" saat tidur
+                            console.log("💤 Tidur — mengabaikan: " + text);
+                            return;
+                        }
+                    } else {
+                        // Luna aktif — proses semua input
+                        wakeUp();
+                        document.getElementById('status').innerText = "Memproses: " + text;
+                        recognition.stop();
+                        sendToServer(text);
+                    }
                 };
-                
-                try { recognition.start(); } catch(e){}
+
+                try { recognition.start(); } catch (e) { }
             }
         }
 
         async function sendToServer(text) {
-            wakeUp(false);
+            // Jika masih memproses antrian sebelumnya, jangan menumpuk pesan baru
+            if (isProcessingRequest) return;
+
+            isProcessingRequest = true;
+            try { recognition.stop(); } catch (e) { } // Matikan mic paksa
+
+            wakeUp();
             try {
                 const res = await fetch('http://localhost:8000/chat', {
                     method: 'POST',
@@ -294,62 +419,102 @@
                     body: JSON.stringify({ message: text })
                 });
                 const data = await res.json();
+
                 if (data.status === "ignored") {
-                    if(!isSpeaking) try { recognition.start(); } catch(e){}
+                    isProcessingRequest = false;
+                    if (!isSpeaking) try { recognition.start(); } catch (e) { }
                     return;
                 }
+
                 document.getElementById('status').innerText = "LUNA: " + data.text;
-                if(currentVrm && data.emotion) {
+                if (currentVrm && data.emotion) {
                     currentVrm.expressionManager.setValue(data.emotion, 1);
                     setTimeout(() => currentVrm.expressionManager.setValue(data.emotion, 0), 2000);
                 }
-                playResponseAudio(data.audio_url);
-            } catch (err) { 
+
+                isProcessingRequest = false; // Buka kunci antrian
+                playResponseAudio(data.audio_url, data.sleep);
+            } catch (err) {
                 console.error(err);
-                if(!isSpeaking) try { recognition.start(); } catch(e){}
+                isProcessingRequest = false; // Buka kunci jika error HTTP
+                if (!isSpeaking) try { recognition.start(); } catch (e) { }
             }
         }
 
-        function playResponseAudio(url) {
-            wakeUp(true); // <--- MELAMBAI SAAT MULAI BICARA
-            if(!audioContext) return;
-            
-            isSpeaking = true; 
-            try { recognition.stop(); } catch(e){}
+        let currentAudio = null;
+        let currentSource = null;
 
-            const audio = new Audio(url);
-            audio.crossOrigin = "anonymous";
-            
-            const source = audioContext.createMediaElementSource(audio);
-            source.connect(analyser);
-            analyser.connect(audioContext.destination);
-            
-            audio.play();
-            
-            audio.onended = () => {
+        function playResponseAudio(url, willSleep = false) {
+            wakeUp(); // <--- BANGUNKAN LUNA
+            if (!audioContext) return;
+
+            // Ensure audio context is running (fixes browser autoplay policies silently blocking audio)
+            if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+
+            isSpeaking = true;
+            try { recognition.stop(); } catch (e) { }
+
+            // Initialize the Audio object once to avoid WebAudio graph errors
+            if (!currentAudio) {
+                // Get the DOM audio element instead of instantiating new Audio()
+                currentAudio = document.getElementById("luna-audio");
+
+                // Re-enable WebAudio routing using the DOM element
+                currentSource = audioContext.createMediaElementSource(currentAudio);
+                currentSource.connect(analyser);
+                analyser.connect(audioContext.destination);
+
+                currentAudio.onended = () => {
+                    isSpeaking = false;
+                    if (willSleep) {
+                        // Force sleep idle logic
+                        isSleeping = true;
+                        isDrowsy = false;
+                    }
+                    setTimeout(() => { try { recognition.start(); } catch (e) { } }, 500);
+                };
+
+                currentAudio.onerror = (e) => {
+                    console.error("Audio playback error:", e);
+                    isSpeaking = false;
+                    if (willSleep) {
+                        isSleeping = true;
+                        isDrowsy = false;
+                    }
+                    setTimeout(() => { try { recognition.start(); } catch (e) { } }, 500);
+                };
+            }
+
+            // Stop any playing audio before changing src
+            currentAudio.pause();
+            currentAudio.src = url; // url from backend already contains ?t=timestamp to prevent cache
+            currentAudio.load();
+            currentAudio.play().catch(e => {
+                console.error("Audio playback error:", e);
                 isSpeaking = false;
-                setTimeout(() => { try { recognition.start(); } catch(e){} }, 500);
-            };
+                setTimeout(() => { try { recognition.start(); } catch (e) { } }, 500);
+            });
         }
-
         // --- INPUT HANDLERS ---
         document.getElementById('start-btn').addEventListener('click', () => {
             const overlay = document.getElementById('start-overlay');
             overlay.style.opacity = '0';
             setTimeout(() => overlay.style.display = 'none', 500);
-            
+
             setupAudio();
-            wakeUp(true); 
+            wakeUp();
             sendToServer("system_start_signal");
         });
 
-        // DEBUG: TEKAN SPASI UNTUK MELAMBAI
+        // DEBUG: TEKAN SPASI UNTUK BANGUNKAN LUNA
         window.addEventListener('keydown', (e) => {
             if (e.code === 'Space') {
-                wakeUp(true);
+                wakeUp();
             }
         });
-        
+
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
@@ -357,4 +522,5 @@
         });
     </script>
 </body>
+
 </html>
